@@ -648,8 +648,8 @@ function hausBeduerfnisse(h){
   return L;
 }
 function hausErfuellung(h){ const L = hausBeduerfnisse(h); return L.reduce((a,x) => a + x.wert, 0) / L.length; }
-// Einflussbereich: gebaut werden darf nur im Umkreis von Lager, Markt und Kontor
-const EINFLUSS = { lager:[20,24,28], markt:[16,16,16], kontor:[12,12,12] };
+// Einflussbereich: gebaut werden darf nur im Umkreis von Lager, Lagerhaus, Markt und Kontor
+const EINFLUSS = { lager:[20,24,28], markt:[16,16,16], kontor:[12,12,12], nebenlager:[14,14,14] };
 function einflussKreise(){ return spiel.gebaeude.filter(g => EINFLUSS[g.typ]).map(g => { const [x,y] = mitte(g); return [x, y, EINFLUSS[g.typ][(g.stufe||1)-1] || EINFLUSS[g.typ][0]]; }); }
 function imEinfluss(x, y){ return einflussKreise().some(([ex,ey,r]) => abstand(x,y,ex,ey) <= r); }
 function essenArten(){ return ESSEN.filter(w => spiel[w] >= 5).length; }
@@ -6659,7 +6659,7 @@ function bauFehler(typ,x,y,dreh){
   if (!flaecheFrei(typ,x,y,dreh)) return '⛔ Dort ist nicht genug Platz (' + s + ' × ' + s + ' Felder Wiese oder Wald und ein Feld vor der Tür, kein Wasser, Berg oder Gebäude).';
   if (!bauplatzErreichbar(typ,x,y,dreh)) return '🚧 Dort kommen die Siedler nicht hin, ringsum ist alles zugewachsen.';
   if (schneidetAb(typ,x,y,dreh)) return '🚧 Dort würde das Gebäude den Weg zu anderen Häusern versperren. Lass eine Gasse frei.';
-  if (!imEinfluss(x + s/2, y + s/2)) return '🗺️ Dort reicht dein Einfluss nicht hin. Baue nur im hellen Bereich, ein neuer Markt oder ein Kontor vergrößert ihn.';
+  if (!imEinfluss(x + s/2, y + s/2)) return '🗺️ Dort reicht dein Einfluss nicht hin. Baue nur im hellen Bereich, ein neuer Markt, ein Lagerhaus oder ein Kontor vergrößert ihn.';
   if (KATALOG[typ].einmalig && (spiel.gebaeude.some(g => g.typ === typ) || spiel.baustellen.some(b => b.typ === typ))) return '🌳 Den ' + KATALOG[typ].name + ' gibt es nur einmal im Dorf.';
   if (!istFrei(typ)) return '🔒 ' + KATALOG[typ].name + ' gibt es erst ab der Stufe ' + REITER[freiAb(typ)].name + ' (sobald ' + STAENDE[freiAb(typ)].erstes + ' steht).';
   if (spiel.kasse < kostenVon(typ)) return '💰 Die Stadtkasse reicht nicht für: ' + KATALOG[typ].name + ' (' + kostenVon(typ) + ' Gold)';
