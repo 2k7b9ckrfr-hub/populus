@@ -1575,13 +1575,14 @@ function gehTempo(m){
 function entscheiden(m,t){
   const h = m.wohnId ? geb(m.wohnId) : null;
   const erw = m.alter >= ERWACHSEN;
-  m.arbeitet = false; m.flink = false;
+  m.arbeitet = false; m.flink = false; m.wache = false;
   tagesplan(m);
   if (m.arbeitId && t >= m.heuteEnde && m.lohnTag !== m.planTag) lohnAuszahlen(m);   // eigener Feierabend, eigener Lohn
   if (m.pause > 0){ m.pause--; m.zx = m.x; m.zy = m.y; return; }
   m.eilig = false; m.spielt = null; m.tanzt = false;
   if (m.krank && KRANKHEIT[m.krank.art].bett){ bettruhe(m,h); return; }
-  if (m.alter >= ERWACHSEN && m.arbeitId && !m.traeg){ const a = geb(m.arbeitId); if (a && a.typ === 'feuerwache' && feuerwehrTun(m,a)){ m.hofId = null; m.drin = false; return; } }
+  if (m.alter >= ERWACHSEN && m.arbeitId){ const a = geb(m.arbeitId); if (a && a.typ === 'feuerwache' && feuerwehrTun(m,a)){ m.hofId = null; m.drin = false; m.zugId = null; m.zustand = 'frei';
+    if (m.traeg && WAREN[m.traeg]){ spiel[m.traeg] = (spiel[m.traeg] || 0) + (m.traegN || 1); } m.traeg = null; m.traegN = 0; m.tasche = 0; return; } }   // Alarm geht vor: Ware abstellen, sofort los
   if (m.ausreisser && ausreisserTun(m)) return;
   if (m.sucht && suchenTun(m)) return;
   if (m.zuschauer && m.zuschauer.bis > spiel.tick){ m.zx = m.zuschauer.x; m.zy = m.zuschauer.y; return; } else m.zuschauer = null;
@@ -1622,7 +1623,7 @@ function entscheiden(m,t){
   if (istNacht(t)){
     m.hofId = null; m.drin = false;
     const w = m.arbeitId && m.alter >= ERWACHSEN ? geb(m.arbeitId) : null;
-    if (w && w.typ === 'feuerwache'){ zielAn(m,w); if (dortAngekommen(m)) m.drin = true; return; }   // Nachtschicht: die Feuerwehr schläft in der Wache und ist sofort da
+    if (w && w.typ === 'feuerwache'){ zielAn(m,w); m.zx += (m.id % 3 - 1)*0.45; m.zy += 0.35; m.wache = true; return; }   // Nachtwache: die Feuerwehr schläft nie, sie steht wach vor der Wache und ist sofort da
     if (h){ zielAn(m,h); if (dortAngekommen(m)) m.drin = true; } return;   // nachts wird im Haus geschlafen
   }
   if (erw && m.bringt && m.bringt.length && t < 0.3 && t >= Math.min(KITA_ZEIT[0], (m.heuteBeginn ?? 0.1) - 0.08)){
@@ -1638,7 +1639,7 @@ function entscheiden(m,t){
       if (a.typ === 'heiler' && dienst){ heilerTun(m,a); return; }
       if (istLager(a) && dienst){ traegerTun(m,a); return; }
       if (a.typ === 'bauhuette' && dienst){ baumeisterTun(m,a); return; }
-      zielAn(m,a); m.arbeitet = dortAngekommen(m) && dienst; m.drin = m.arbeitet && a.typ !== 'kita' && a.typ !== 'markt'; return;
+      zielAn(m,a); m.arbeitet = dortAngekommen(m) && dienst; m.drin = m.arbeitet && a.typ !== 'kita' && a.typ !== 'markt' && a.typ !== 'feuerwache'; if (a.typ === 'feuerwache'){ m.zx += (m.id % 3 - 1)*0.45; m.zy += 0.35; m.arbeitet = abstand(m.x,m.y,m.zx,m.zy) < 0.3 && dienst; } return;
     }
     m.arbeitId = null;
   }
@@ -6286,6 +6287,10 @@ function zustandText(m){
   if (m.phase === 'abholTr' && geb(m.quelleId)) return '🧺 holt Ware bei ' + gebName(geb(m.quelleId));
   if (m.traeg && WAREN[m.traeg] && m.karren) return '🛒 fährt ' + m.traegN + ' ' + WAREN[m.traeg].name + ' mit dem Handkarren ins Lager';
   if (m.traeg && WAREN[m.traeg]) return m.phase === 'lager' ? '📦 bringt ' + (m.traegN||1) + ' ' + WAREN[m.traeg].name + ' ins Lager' : WAREN[m.traeg].e + ' bringt ' + WAREN[m.traeg].name + (m.phase === 'werkstatt' ? ' in die Werkstatt' : ' zur Hütte');
+  if (m.loeschtId) return '🚒 löscht ein Feuer';
+  if (m.loeschHolt) return '🪣 holt Wasser am Brunnen';
+  if (m.wache) return '🚒 hält Nachtwache';
+  { const a = m.arbeitId && geb(m.arbeitId); if (a && a.typ === 'feuerwache' && !m.krank && imDienst(m, tageszeit())) return '🚒 hält Wache, bereit zum Ausrücken'; }
   if (m.drin && istNacht(tageszeit()) && !m.krank) return '😴 schläft';
   if (m.fz && m.fz.tag === tagNr() && !m.fz.fertig){ const f = m.fz.art; if (f === 'taverne' && m.drin) return '🍺 sitzt in der Taverne'; if (f === 'kirche' && m.drin) return '⛪ ist in der Kirche'; if (f === 'markt') return '🛒 kauft auf dem Markt ein'; if (f === 'spazieren') return '🚶 geht spazieren'; if (f === 'taverne') return '🍺 geht in die Taverne'; if (f === 'kirche') return '⛪ geht zur Kirche'; }
   if (m.krank && m.drin) return KRANKHEIT[m.krank.art].e + (m.krank.quarantaene ? ' liegt im Hospital' : ' liegt krank im Bett');
