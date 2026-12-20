@@ -46,6 +46,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--gold2);outline-
   background:linear-gradient(#4f341d,#2c1c0e);border-bottom:2px solid var(--gold);
   box-shadow:0 2px 8px rgba(0,0,0,.45);position:relative;z-index:3
 }
+h1 small{display:block;font:600 11px/1.2 system-ui,sans-serif;letter-spacing:0;color:#d9c08a;opacity:.85;margin-top:2px}.neu-version{position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:60;min-height:44px;padding:8px 18px;border-radius:22px;border:2px solid #8a6a3e;background:#ecd082;color:#3a2614;font:700 15px system-ui,sans-serif;box-shadow:0 4px 14px #0006}
 h1{font-family:var(--font-kopf);font-size:1.15rem;margin:0 0 9px;color:var(--gold2);white-space:nowrap;letter-spacing:.04em;text-shadow:0 1px 0 #000}
 .reiter{display:flex;gap:3px;min-width:0;flex:1}
 .reiter button{
@@ -239,7 +240,7 @@ ul.regeln{margin:0 0 14px;padding-left:1.1em;display:flex;flex-direction:column;
 <body>
 <div class="app">
   <header class="kopf">
-    <h1>Populus Siedler</h1>
+    <h1>Populus Siedler <small id="version"></small></h1>
     <nav class="reiter" role="tablist" aria-label="Ansicht">
       <button type="button" role="tab" id="reiter-spielfeld" data-tab="spielfeld" aria-selected="true" aria-controls="tab-spielfeld"><span class="e">🗺️</span>Spielfeld</button>
       <button type="button" role="tab" id="reiter-kartei" data-tab="kartei" aria-selected="false" aria-controls="tab-kartei" tabindex="-1"><span class="e">📜</span>Kartei</button>
@@ -462,6 +463,29 @@ ul.regeln{margin:0 0 14px;padding-left:1.1em;display:flex;flex-direction:column;
 </div>
 
 <script>
+// Versionsnummer (wie eine Konstante in Zeile 10 eines BASIC-Programms) + Prüfung auf neuere Version im Netz
+const SPIEL_VERSION = 'v29.5';
+(function(){
+  const zeig = () => { const v = document.getElementById('version'); if (v) v.textContent = SPIEL_VERSION; };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', zeig); else zeig();
+  if (!/github\.io$/.test(location.hostname)) return;
+  let angezeigt = false;
+  function pruefen(){
+    if (angezeigt) return;
+    fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store' }).then(r => r.text()).then(t => {
+      const m = t.match(/const SPIEL_VERSION = '([^']+)'/);
+      if (!m || m[1] === SPIEL_VERSION) return;
+      angezeigt = true;
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'neu-version';
+      b.textContent = '🔄 Neue Version ' + m[1] + ' – tippen zum Laden';
+      b.addEventListener('click', () => { try { if (typeof speichern === 'function') speichern(true); } catch(e){} location.replace(location.pathname + '?v=' + Date.now()); });
+      document.body.appendChild(b);
+    }).catch(() => {});
+  }
+  setTimeout(pruefen, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pruefen(); });
+})();
+
 // Ältere iPad-Browser (z. B. HTML-Viewer-Apps) kennen roundRect noch nicht: hier selbst nachrüsten
 if (window.CanvasRenderingContext2D && !CanvasRenderingContext2D.prototype.roundRect){
   CanvasRenderingContext2D.prototype.roundRect = function(x, y, w, h, r){
