@@ -1362,7 +1362,35 @@ function materialAnteil(b){
   let soll = 0, ist = 0; for (const w in b.braucht){ soll += b.braucht[w]; ist += Math.min(b.braucht[w], (b.da && b.da[w]) || 0); }
   return soll ? ist/soll : 1;
 }
-function unterwegsZu(b, w){ let n = 0; for (const m of spiel.menschen) if (m.bauTraeg && m.bauStelle === b.id && m.bauTraeg.w === w) n += m.bauTraeg.n; return n; }
+function unterwegsZu(b, w){ let n = 0; for (const m of spiel.menschen) if (m.bauTraeg && m.bauStelle === b.id && m.bauTraeg.w === w) n += m.bauTraeg.n; for (const a of spiel.besucher || []) if (a.stelle === b.id && a.last && a.last.w === w) n += a.last.n; return n; }
+// Aushilfe: für jede Baustelle kommt ein Helfer von außerhalb, trägt die Baustoffe aus dem nächsten Lager hin, hilft beim Bauen und geht danach wieder
+function aushilfeGehen(a){ a.phase = 'weg'; a.hilft = false; a.zx = a.sx ?? a.x; a.zy = a.sy ?? a.y; a.weg = null; }
+function aushilfeAnkunft(a){
+  a.seit = spiel.tick;
+  const st = spiel.baustellen.find(x => x.id === a.stelle);
+  if (!st){ if (a.last){ spiel[a.last.w] += a.last.n; a.last = null; } aushilfeGehen(a); return; }
+  if (a.last){ st.da[a.last.w] = (st.da[a.last.w] || 0) + a.last.n; a.last = null; a.ziel = 'stelle'; }
+  const f = fehlendeWare(st, true);
+  if (a.ziel === 'lager' && f){
+    const n = Math.min(8, f[1], Math.floor(spiel[f[0]]));
+    if (n >= 1){ spiel[f[0]] -= n; a.last = { w: f[0], n }; const [tx,ty] = tuerPunkt(st); a.zx = tx; a.zy = ty; a.ziel = 'stelle'; a.phase = 'hin'; a.weg = null; return; }
+  }
+  if (f){ const L = lagerNah(...mitte(st)); if (L){ const [tx,ty] = tuerPunkt(L); a.zx = tx; a.zy = ty; a.ziel = 'lager'; a.phase = 'hin'; a.weg = null; return; } }
+  if (a.ziel === 'stelle' && !fehlendeWare(st)){ a.hilft = true; return; }   // alles da: mithämmern, bis das Haus steht
+  if (a.ziel !== 'stelle'){ const [tx,ty] = tuerPunkt(st); a.zx = tx; a.zy = ty; a.ziel = 'stelle'; a.phase = 'hin'; a.weg = null; return; }
+  a.hilft = true;   // wartet an der Baustelle auf Baustoffe und hämmert schon
+}
+function aushilfenPruefen(){
+  spiel.besucher = spiel.besucher || [];
+  for (const st of spiel.baustellen){
+    if (spiel.besucher.some(a => a.stelle === st.id)) continue;
+    const L = lagerNah(...mitte(st)); if (!L) continue;
+    const a = besucherStart('traeger', tuerPunkt(L)); if (!a) continue;
+    a.stelle = st.id; a.ziel = 'lager'; a.ankunft = aushilfeAnkunft; a.aushilfe = true;
+  }
+  for (const a of spiel.besucher) if (a.aushilfe && a.phase !== 'weg' && !spiel.baustellen.some(x => x.id === a.stelle)) aushilfeGehen(a);
+}
+
 function fehlendeWare(b, nurVorraetig){
   if (!b.braucht) return null;
   for (const w in b.braucht){ const rest = b.braucht[w] - ((b.da && b.da[w]) || 0) - unterwegsZu(b, w); if (rest > 0 && (!nurVorraetig || spiel[w] >= 1)) return [w, rest]; }
@@ -1371,11 +1399,16 @@ function fehlendeWare(b, nurVorraetig){
 function bauhuetteDa(){ return spiel.gebaeude.some(g => g.typ === 'bauhuette' && !g.brand); }
 function baustellenTick(){
   const ohneHuette = !bauhuetteDa();
+  if (spiel.tick % 15 === 3) aushilfenPruefen();
   for (const b of [...spiel.baustellen]){
     if (!b.braucht) b.fort += 1/b.dauer;   // alte Spielstände: wie früher
     else if (ohneHuette && !baeumeDa(b)){   // ohne Bauhütte helfen die Nachbarn, aber nur langsam
       const f = fehlendeWare(b, true); if (f && spiel.tick % 20 === 0){ spiel[f[0]] -= 1; b.da[f[0]] = (b.da[f[0]] || 0) + 1; }
       b.fort = Math.min(materialAnteil(b), b.fort + 1/(b.dauer*4));
+    }
+    if (b.braucht && (spiel.besucher || []).some(a => a.stelle === b.id && a.hilft && a.phase === 'da')){   // die Aushilfe fällt Bäume auf dem Platz und hämmert mit
+      if (baeumeDa(b)){ const bm = baumOffen(b); if (bm && spiel.tick % 25 === 0 && !spiel.baumRes.has(bm[0] + ',' + bm[1]) && baumWeg(bm[0], bm[1])){ b.da.holz = Math.min(b.braucht.holz || 0, (b.da.holz || 0) + 2); } }
+      else b.fort = Math.min(materialAnteil(b), b.fort + 1.2/b.dauer);
     }
     b.wartet = !!fehlendeWare(b) && !fehlendeWare(b, true) && b.fort >= materialAnteil(b) - 0.001;
     if (b.fort < 1 - 1e-6) continue;
@@ -1647,9 +1680,13 @@ function entscheiden(m,t){
   if (m.zustand === 'essen'){
     const b = geb(m.zielId);
     if (!b){ m.zustand = 'frei'; }
+    else if (m.essenSeit != null && spiel.tick - m.essenSeit > TAG_TICKS*0.25){   // kommt nicht hin (Weg versperrt?): Nachbarn bringen das Essen vorbei
+      nahrungHolen(m,h,b); if (h && m.tasche){ h.vorrat += m.tasche; m.tasche = 0; } m.zustand = 'frei'; m.essenSeit = null;
+    }
     else {
+      if (m.essenSeit == null) m.essenSeit = spiel.tick;
       zielAn(m,b);
-      if (dortAngekommen(m)){ nahrungHolen(m,h,b); m.zustand = h ? 'heim' : 'frei'; }
+      if (dortAngekommen(m)){ nahrungHolen(m,h,b); m.zustand = h ? 'heim' : 'frei'; m.essenSeit = null; m.heimSeit = spiel.tick; }
       return;
     }
   }
@@ -1657,7 +1694,7 @@ function entscheiden(m,t){
     if (!h){ m.zustand = 'frei'; m.tasche = 0; }
     else {
       zielAn(m,h);
-      if (dortAngekommen(m)){ h.vorrat += m.tasche; m.tasche = 0; m.zustand = 'frei'; }
+      if (dortAngekommen(m) || (m.heimSeit != null && spiel.tick - m.heimSeit > TAG_TICKS*0.3)){ h.vorrat += m.tasche; m.tasche = 0; m.zustand = 'frei'; m.heimSeit = null; }
       return;
     }
   }
@@ -7331,7 +7368,8 @@ $('stat-tab-knopf').addEventListener('click', () => {
    Gespeichert wird auf dem Gerät (localStorage) und, wenn möglich, in deinem Claude-Konto.
    ====================================================================== */
 const SPEICHER_SCHLUESSEL = 'populus-siedler-spielstand-v1';
-const STAND_VERSION = 3;   // 3 = feines Raster (ältere Spielstände passen nicht mehr)   // Version des Spielstand-Formats (1 = Paket A, 2 = ab Paket B bis E)
+const STAND_VERSION = 4;   // 4 = neue Gebäudebilder (v29): Türseiten alter Spielstände werden umgerechnet
+const TUER_ALT_V3 = new Set(['baeckerei','jaeger','kirche','lager','nebenlager','lehmgrube','muehle','schaffarm','schmiede','taverne','bauhuette']);   // 3 = feines Raster (ältere Spielstände passen nicht mehr)   // Version des Spielstand-Formats (1 = Paket A, 2 = ab Paket B bis E)
 const FELDER_U8 = ['boden','baumFeld','tiefe','strasse','bergStein','festWeg'];
 const FELDER_FEIN = ['strasse','festWeg'];   // diese liegen auf dem feinen Raster
 function nachBase64(u8){ let t = ''; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(t); }
@@ -7392,6 +7430,7 @@ function spielstandAufbauen(d, alt){
   feinSperreAufbauen();
   spiel.gebaeude = (d.gebaeude || []).filter(g => g && KATALOG[g.typ] && Number.isFinite(g.x) && Number.isFinite(g.y));   // unbekannte Gebäude weglassen
   if (!spiel.gebaeude.some(g => g.typ === 'lager')) return false;
+  if (d.v < 4) for (const g of spiel.gebaeude.concat(d.baustellen || [])) if (TUER_ALT_V3.has(g.typ)) g.gedreht = !g.gedreht;   // alter Spielstand: Tür bleibt auf derselben Seite (Bild gespiegelt)
   for (const g of spiel.gebaeude){ g.stufe = g.stufe || 1; flaecheMarkieren(g, true); }
   spiel.baustellen = (d.baustellen || []).filter(b => b && KATALOG[b.typ] && Number.isFinite(b.x) && Number.isFinite(b.y) && b.dauer > 0);
   for (const b of spiel.baustellen) flaecheMarkieren(b, true);
@@ -7579,13 +7618,16 @@ function klangSpielen(art, lautst, pan, verz){
       const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = fq * (0.97 + Math.random()*0.06);
       const g = ac.createGain(); g.gain.setValueAtTime(v, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.25); o.connect(g); g.connect(aus); o.start(t0); o.stop(t0 + 0.26);
     }
-  } else if (art === 'vogel'){
-    const n = 2 + Math.floor(Math.random()*3), basis = 2600 + Math.random()*1600;
+  } else if (art === 'vogel'){   // drei Vogelstimmen: Tschilpen, Triller, Flöten (wie verschiedene SOUND-Zeilen in BASIC)
+    const typ = Math.random(), basis = 2400 + Math.random()*1800;
+    const n = typ < 0.45 ? 2 + Math.floor(Math.random()*3) : typ < 0.75 ? 6 + Math.floor(Math.random()*6) : 2 + Math.floor(Math.random()*2);
+    const takt = typ < 0.45 ? 0.13 : typ < 0.75 ? 0.055 : 0.24, lang = typ < 0.45 ? 0.09 : typ < 0.75 ? 0.04 : 0.2;
     for (let i = 0; i < n; i++){
-      const a = t0 + i*0.13, o = ac.createOscillator(); o.type = 'sine';
-      o.frequency.setValueAtTime(basis, a); o.frequency.exponentialRampToValueAtTime(basis*(1.25 + Math.random()*0.3), a + 0.07);
-      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(0.25, a + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a + 0.09);
-      o.connect(g); g.connect(aus); o.start(a); o.stop(a + 0.1);
+      const a = t0 + i*takt, o = ac.createOscillator(); o.type = 'sine';
+      const f0 = typ < 0.75 ? basis : basis*0.6*(i % 2 ? 1.25 : 1);
+      o.frequency.setValueAtTime(f0, a); o.frequency.exponentialRampToValueAtTime(f0*(typ < 0.75 ? 1.25 + Math.random()*0.3 : 1.08), a + lang*0.8);
+      const g = ac.createGain(); g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(0.25, a + Math.min(0.02, lang*0.4)); g.gain.exponentialRampToValueAtTime(0.0001, a + lang);
+      o.connect(g); g.connect(aus); o.start(a); o.stop(a + lang + 0.01);
     }
   } else if (art === 'silbe' || art === 'schimpfen'){
     // Eine "Silbe": kurzes Rauschen durch einen engen Filter, der wie ein Mund auf- und zugeht (klingt wie fernes Reden)
@@ -7617,10 +7659,11 @@ function klangTick(jetzt){
   const t = tageszeit(), nacht = istNacht(t);
   // Wind: weit weg lauter; bei Regen stärker
   const regen = spiel.regen ? spiel.regen.staerke || 0 : 0;
-  KLANG.wind.gain.setTargetAtTime(an ? 0.09 + 0.12*weit + 0.08*regen : 0, ac.currentTime, 0.4);
+  const fern = begrenzen((0.62 - z) / 0.3, 0, 1);   // Wind nur, wenn man ganz weit herausgezoomt ist
+  KLANG.wind.gain.setTargetAtTime(an ? 0.012 + 0.16*fern + 0.06*regen : 0, ac.currentTime, 0.4);
   KLANG.windFilter.frequency.setTargetAtTime(320 + 180*Math.sin(jetzt/2300) + 120*Math.sin(jetzt/870), ac.currentTime, 0.3);
   // Vögel zwitschern tagsüber, vor allem von weit oben gesehen
-  if (an && !nacht && Math.random() < 0.06 + 0.08*weit) klangSpielen('vogel', 0.12 + 0.1*weit, Math.random()*1.6 - 0.8);
+  if (an && !nacht && Math.random() < 0.05 + 0.2*(1 - fern)) klangSpielen('vogel', 0.1 + 0.12*(1 - fern), Math.random()*1.6 - 0.8);   // nah: viel Vogelgezwitscher
   // Ortsgeräusche: nur nah, Lautstärke nach Abstand zur Bildschirmmitte
   const mx = (feldB/2 - ansicht.x)/z, my = (feldH/2 - ansicht.y)/z, radius = Math.max(feldB, feldH)/z*0.75;
   const lage = g => { const [gx, gy] = mitte(g), [wx, wy] = welt(gx, gy), d = Math.hypot(wx - mx, wy - my); return [Math.max(0, 1 - d/radius), (wx - mx)/(radius*0.8)]; };
@@ -7845,6 +7888,7 @@ function besucherMalen(c, b, t){
   const rechts = b.blick === 'r' || b.blick === 'd', hoch = b.blick === 'u' || b.blick === 'r';
   if (b.art === 'gaukler' && b.phase === 'da'){ figurAnim(c, 'gaukler', 'jonglieren/south-east', Math.floor(t*8), x, y, PERSON_HOEHE, false); return; }
   const nr = Math.floor(((b.lauf || 0)/6.2832 % 1) * 6);
+  if (b.aushilfe && b.hilft && b.phase === 'da'){ figurAnim(c, 'handwerker', 'haemmern/south-east', Math.floor(t*7 + b.stelle), x, y, PERSON_HOEHE, false); return; }
   if (b.art === 'haendler'){ figurAnim(c, 'haendler', 'walking/north-east', b.geht ? nr : 0, x, y, PERSON_HOEHE*1.15, !rechts); return; }
   figurAnim(c, b.art, hoch ? 'walking/north-east' : 'walking/south-east', b.geht ? nr : 0, x, y, PERSON_HOEHE, hoch ? b.blick === 'u' : b.blick === 'l');
 }
@@ -8011,7 +8055,7 @@ tabZeigen(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'spie
 requestAnimationFrame(schleife);
 startLaden();
 // Testhilfe: von außen erreichbar (nur zum Ausprobieren)
-window.__populus = { ereignisKarte, eilmeldung, schlaegereiPruefen, gaertnerAufgabe, mitte,  get spiel(){ return spiel; }, EIL_LOG, planStarten, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
+window.__populus = { besucherBewegen, ereignisKarte, eilmeldung, schlaegereiPruefen, gaertnerAufgabe, mitte,  get spiel(){ return spiel; }, EIL_LOG, planStarten, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
 })();
 </script>
 </body>
