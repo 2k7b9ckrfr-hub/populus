@@ -838,9 +838,9 @@ function flussDa(){ return !!(spiel.fluss && spiel.fluss.some(v => v)); }
 function amFluss(typ, x, y){
   if (!flussDa()) return randHat(typ, x, y, 1);
   const [fx0, fy0, n] = flaecheFein(typ, x, y);
-  for (let dy = -1; dy <= n; dy++) for (let dx = -1; dx <= n; dx++){
+  for (let dy = -3; dy <= n+2; dy++) for (let dx = -3; dx <= n+2; dx++){   // bis 1,5 Felder vom Flusswasser ist der Boden feucht genug
     const fx = fx0+dx, fy = fy0+dy;
-    if (imFein(fx,fy) && spiel.fluss[grobIdx(fx,fy)]) return true;
+    if (imFein(fx,fy) && spiel.fluss[grobIdx(fx,fy)] === 1) return true;
   }
   return false;
 }
@@ -5487,6 +5487,15 @@ function zeichnen(){
     } else if (o.art === 5){
       schiffMalen(ctx, spiel.schiff, t);
     } else if (o.art === 4){
+      if (spiel.bauWahl === 'lehmgrube' && spiel.fluss){   // zeigen, wo Lehm liegt: der feuchte Streifen am Fluss leuchtet
+        ctx.save(); ctx.globalAlpha = 0.35 + 0.2*Math.sin(t*4); ctx.fillStyle = '#c8935a';
+        ctx.beginPath();
+        for (let i = 0; i < spiel.fluss.length; i++){ if (spiel.fluss[i] !== 1) continue; const gx = i % rasterSpalten, gy = (i - gx)/rasterSpalten;
+          const a = welt(gx-1, gy-1), b2 = welt(gx+2, gy-1), c2 = welt(gx+2, gy+2), d2 = welt(gx-1, gy+2);
+          ctx.moveTo(a[0], a[1]); ctx.lineTo(b2[0], b2[1]); ctx.lineTo(c2[0], c2[1]); ctx.lineTo(d2[0], d2[1]); ctx.closePath(); }
+        ctx.fill();
+        ctx.restore();
+      }
       const s = seite(spiel.bauWahl), [cx,cy] = welt(ankX + s/2, ankY + s/2);
       const b = gebaeudeBild(spiel.bauWahl, 1, 0);
       ctx.save(); ctx.translate(cx, cy); if (plan && plan.gedreht) ctx.scale(-1, 1);
@@ -5731,14 +5740,14 @@ $('info-kartei').addEventListener('click', () => tabZeigen('kartei'));
 function bauFehler(typ,x,y,dreh){
   const s = seite(typ);
   if (x < 0 || y < 0 || x+s > rasterSpalten || y+s >= rasterZeilen) return '⛔ Außerhalb der Insel.';
+  if (typ === 'kontor' && !randHat(typ,x,y,1)) return '⚓ Das Kontor muss direkt am Wasser stehen.';
+  if (typ === 'angler' && !randHat(typ,x,y,1)) return '🎣 Die Anglerhütte muss direkt am See stehen.';
+  if (typ === 'steinmetz' && !randHat(typ,x,y,2)) return '⛏️ Die Steinmetzhütte muss direkt am Berg stehen.';
+  if (typ === 'lehmgrube' && !amFluss(typ,x,y)) return flussDa() ? '🟫 Die Lehmgrube muss am Fluss stehen (der leuchtende Streifen), dort ist der Boden feucht.' : '🟫 Die Lehmgrube muss direkt am Wasser stehen.';
   if (!flaecheFrei(typ,x,y,dreh)) return '⛔ Dort ist nicht genug Platz (' + s + ' × ' + s + ' Felder Wiese oder Wald und ein Feld vor der Tür, kein Wasser, Berg oder Gebäude).';
   if (!bauplatzErreichbar(typ,x,y,dreh)) return '🚧 Dort kommen die Siedler nicht hin, ringsum ist alles zugewachsen.';
   if (schneidetAb(typ,x,y,dreh)) return '🚧 Dort würde das Gebäude den Weg zu anderen Häusern versperren. Lass eine Gasse frei.';
   if (!istFrei(typ)) return '🔒 ' + KATALOG[typ].name + ' gibt es erst ab der Stufe ' + REITER[freiAb(typ)].name + ' (sobald ' + STAENDE[freiAb(typ)].erstes + ' steht).';
-  if (typ === 'kontor' && !randHat(typ,x,y,1)) return '⚓ Das Kontor muss direkt am Wasser stehen.';
-  if (typ === 'angler' && !randHat(typ,x,y,1)) return '🎣 Die Anglerhütte muss direkt am See stehen.';
-  if (typ === 'steinmetz' && !randHat(typ,x,y,2)) return '⛏️ Die Steinmetzhütte muss direkt am Berg stehen.';
-  if (typ === 'lehmgrube' && !amFluss(typ,x,y)) return flussDa() ? '🟫 Die Lehmgrube muss direkt am Fluss stehen, dort ist der Boden feucht.' : '🟫 Die Lehmgrube muss direkt am Wasser stehen.';
   if (spiel.kasse < KATALOG[typ].kosten) return '💰 Die Stadtkasse reicht nicht für: ' + KATALOG[typ].name;
   const st = KATALOG[typ].stoffe;
   if (st) for (const w in st) if (spiel[w] < st[w]) return WAREN[w].e + ' Für ' + KATALOG[typ].name + ' fehlen ' + st[w] + ' ' + WAREN[w].name + ' im Lager.';
@@ -5880,13 +5889,42 @@ function planStarten(typ){
     if (Math.max(Math.abs(dx),Math.abs(dy)) !== r) continue;
     if (!bauFehler(typ, bx+dx, by+dy)){ best = [bx+dx, by+dy]; break; }
   }
+  let drehStart = false;
+  if (!best && ORTSGEBUNDEN.has(typ)){   // Lehmgrube, Angler ...: auf der ganzen Insel den nächsten passenden Platz suchen und hinschauen
+    const q = naechsterPlatz(typ, bx, by, 60);
+    if (q){ best = [q[0], q[1]]; drehStart = q[2]; kameraAuf(q[0] + s/2, q[1] + s/2, Math.max(ansicht.z, 1.6)); }
+  }
   if (best) [bx,by] = best;
-  plan = { typ, x: begrenzen(bx, 0, rasterSpalten - s), y: begrenzen(by, 0, rasterZeilen - s - 1) };
+  plan = { typ, x: begrenzen(bx, 0, rasterSpalten - s), y: begrenzen(by, 0, rasterZeilen - s - 1), gedreht: drehStart };
   spiel.bauWahl = typ; hoverX = -1; hoverY = -1;
   $('bau-ok').hidden = false; planText();
 }
+// Gebäude, die nur an bestimmten Stellen stehen dürfen (Wasser, Fluss, Berg)
+const ORTSGEBUNDEN = new Set(['lehmgrube','angler','kontor','steinmetz']);
+function ortsFehler(f){ return !!f && /^(🟫|🎣|⚓|⛏️)/.test(f); }
+// Wie eine FOR-Schleife in Ringen um den Startpunkt: der nächste Platz (halbe Felder, beide Richtungen), an dem gebaut werden darf
+function naechsterPlatz(typ, x0, y0, maxR){
+  if (typ === 'lehmgrube' && flussDa()){   // schneller: nur Plätze rund um das Flusswasser prüfen
+    const s = seite(typ), kand = new Map();
+    for (let i = 0; i < spiel.fluss.length; i++){ if (spiel.fluss[i] !== 1) continue; const gx = i % rasterSpalten, gy = (i - gx)/rasterSpalten;
+      for (let y = gy - s - 1.5; y <= gy + 1.5; y += 0.5) for (let x = gx - s - 1.5; x <= gx + 1.5; x += 0.5){ const d = Math.hypot(x - x0, y - y0); if (d <= maxR) kand.set(x + ',' + y, [x, y, d]); } }
+    for (const [x, y] of [...kand.values()].sort((a, b) => a[2] - b[2])) for (const d of [false, true]) if (!bauFehler(typ, x, y, d)) return [x, y, d];
+    return null;
+  }
+  for (let r = 0; r <= maxR*2; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++){
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const x = x0 + dx/2, y = y0 + dy/2;
+    for (const d of [false, true]) if (!bauFehler(typ, x, y, d)) return [x, y, d];
+  }
+  return null;
+}
 function planText(){
   if (!plan) return;
+  // Einrasten: liegt der Finger knapp neben einem erlaubten Platz (z. B. am Fluss), springt der Plan dorthin
+  if (ORTSGEBUNDEN.has(plan.typ) && ortsFehler(bauFehler(plan.typ, plan.x, plan.y, plan.gedreht)) && ortsFehler(bauFehler(plan.typ, plan.x, plan.y, !plan.gedreht))){
+    const q = naechsterPlatz(plan.typ, plan.x, plan.y, 2.5);
+    if (q){ plan.x = q[0]; plan.y = q[1]; if (!plan.vonHand) plan.gedreht = q[2]; }
+  }
   if (!plan.vonHand && bauFehler(plan.typ, plan.x, plan.y, plan.gedreht) && !bauFehler(plan.typ, plan.x, plan.y, !plan.gedreht)) plan.gedreht = !plan.gedreht;   // passt es nur andersherum (z. B. Steg zum Wasser), wird von selbst gedreht
   const k = KATALOG[plan.typ], f = bauFehler(plan.typ, plan.x, plan.y, plan.gedreht);
   $('bau-ok-name').textContent = k.emoji + ' ' + k.name + ' · ' + k.kosten + ' Gold' + (k.stoffe ? Object.keys(k.stoffe).map(w => ' + ' + k.stoffe[w] + ' ' + WAREN[w].e).join('') : '') + (plan.typ === 'huette' ? ' + 1 🪵' : '');
@@ -6577,7 +6615,7 @@ function klangAusgang(lautst, pan){
   return g;
 }
 // Ein kurzer Ton-Schnipsel: Holzhacken (dumpfes Rauschen), Hämmern (helles "Pling"), Vogel (Pfeifen), Glocke
-function klangSpielen(art, lautst, pan){
+function klangSpielen(art, lautst, pan, verz){
   const ac = KLANG.ac; if (!ac || lautst < 0.01) return;
   const t0 = ac.currentTime, aus = klangAusgang(lautst, pan);
   if (art === 'hacken' || art === 'graben'){
@@ -6586,6 +6624,10 @@ function klangSpielen(art, lautst, pan){
     s.connect(f); f.connect(g); g.connect(aus); s.start(t0, Math.random()*1.5, 0.16);
     const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(art === 'hacken' ? 180 : 90, t0); o.frequency.exponentialRampToValueAtTime(60, t0 + 0.1);
     const og = ac.createGain(); og.gain.setValueAtTime(0.5, t0); og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.12); o.connect(og); og.connect(aus); o.start(t0); o.stop(t0 + 0.13);
+  } else if (art === 'platsch'){
+    const s = ac.createBufferSource(); s.buffer = KLANG.rausch; const f = ac.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1200;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.7, t0 + 0.03); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4);
+    s.connect(f); f.connect(g); g.connect(aus); s.start(t0, Math.random(), 0.45);
   } else if (art === 'hammer'){
     for (const [fq, v] of [[1250, 0.35], [2930, 0.18], [4100, 0.08]]){
       const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = fq * (0.97 + Math.random()*0.06);
@@ -6599,6 +6641,18 @@ function klangSpielen(art, lautst, pan){
       const g = ac.createGain(); g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(0.25, a + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, a + 0.09);
       o.connect(g); g.connect(aus); o.start(a); o.stop(a + 0.1);
     }
+  } else if (art === 'silbe' || art === 'schimpfen'){
+    // Eine "Silbe": kurzes Rauschen durch einen engen Filter, der wie ein Mund auf- und zugeht (klingt wie fernes Reden)
+    const a = t0 + (verz || 0) + Math.random()*0.08, dauer = 0.1 + Math.random()*0.16, bose = art === 'schimpfen';
+    const src = ac.createBufferSource(); src.buffer = KLANG.rausch;
+    const f1 = ac.createBiquadFilter(); f1.type = 'bandpass'; f1.Q.value = 7;
+    const fa = (bose ? 500 : 350) + Math.random()*(bose ? 600 : 450);
+    f1.frequency.setValueAtTime(fa, a); f1.frequency.linearRampToValueAtTime(fa*(0.7 + Math.random()*0.7), a + dauer);
+    const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = (bose ? 170 : 120) + Math.random()*110;
+    const og = ac.createGain(); og.gain.value = 0.25;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.0001, a); g.gain.exponentialRampToValueAtTime(bose ? 1.4 : 0.9, a + 0.025); g.gain.exponentialRampToValueAtTime(0.0001, a + dauer);
+    src.connect(f1); o.connect(og); og.connect(f1); f1.connect(g); g.connect(aus);
+    src.start(a, Math.random()*1.5, dauer + 0.05); o.start(a); o.stop(a + dauer + 0.02);
   } else if (art === 'glocke'){
     for (const [k, v, dauer] of [[0.5, 0.25, 3.5], [1, 0.4, 2.8], [1.19, 0.18, 2], [1.5, 0.12, 1.6], [2, 0.1, 1.2], [2.74, 0.05, 0.8]]){
       const o = ac.createOscillator(); o.type = 'sine'; o.frequency.value = 330*k;
@@ -6607,7 +6661,7 @@ function klangSpielen(art, lautst, pan){
   }
 }
 // Welche Geräusche macht ein Gebäude, wenn dort gearbeitet wird? (Sekunden zwischen zwei Schlägen)
-const KLANG_ART = { holzfaeller: ['hacken', 0.9], saegewerk: ['hacken', 0.7], steinmetz: ['hammer', 0.8], strassenbauer: ['hammer', 1.1], schmiede: ['hammer', 0.55], lehmgrube: ['graben', 1.2], ziegelei: ['hammer', 1.4], weberei: ['hacken', 1.6] };
+const KLANG_ART = { holzfaeller: ['hacken', 0.9], saegewerk: ['hacken', 0.7], steinmetz: ['hammer', 0.8], strassenbauer: ['hammer', 1.1], schmiede: ['hammer', 0.55], lehmgrube: ['graben', 1.2], ziegelei: ['hammer', 1.4], weberei: ['hacken', 1.6], angler: ['platsch', 3.5], farm: ['graben', 1.6] };
 function klangTick(jetzt){
   if (!KLANG.an || !KLANG.ac || !spiel) return;
   if (KLANG.ac.state !== 'running') return;
@@ -6626,23 +6680,47 @@ function klangTick(jetzt){
   const lage = g => { const [gx, gy] = mitte(g), [wx, wy] = welt(gx, gy), d = Math.hypot(wx - mx, wy - my); return [Math.max(0, 1 - d/radius), (wx - mx)/(radius*0.8)]; };
   let marktLaut = 0;
   if (nah > 0.01){
-    const arbeiter = new Map();
-    if (istArbeitszeit(t)) for (const m of spiel.menschen) if (m.arbeitId && !m.geht) arbeiter.set(m.arbeitId, (arbeiter.get(m.arbeitId) || 0) + 1);
+    const ort = (x, y) => { const [wx, wy] = welt(x, y), d = Math.hypot(wx - mx, wy - my); return [Math.max(0, 1 - d/radius), (wx - mx)/(radius*0.8)]; };
     let n = 0;
-    for (const g of spiel.gebaeude){
-      if (g.typ === 'markt'){ const [v] = lage(g); marktLaut = Math.max(marktLaut, v * (istMarkttag && istMarkttag() ? 1 : 0.4) * (nacht ? 0 : 1)); continue; }
-      const k = KLANG_ART[g.typ]; if (!k || !arbeiter.get(g.id)) continue;
-      const [v, pan] = lage(g); if (v <= 0) continue;
-      const nx = KLANG.naechst.get(g.id) || 0;
-      if (jetzt >= nx){ KLANG.naechst.set(g.id, jetzt + k[1]*1000*(0.8 + Math.random()*0.4)); if (n++ < 4) klangSpielen(k[0], 0.6*v*nah, pan); }
+    const ausloesen = (key, art, abstand, v, pan, laut) => {
+      const nx = KLANG.naechst.get(key) || 0;
+      if (jetzt >= nx){ KLANG.naechst.set(key, jetzt + abstand*1000*(0.8 + Math.random()*0.4)); if (n++ < 6) klangSpielen(art, laut*v*nah, pan); }
+    };
+    // 1) Arbeiter draußen (Holzfäller am Baum, Steinmetz am Fels, Fischer am Wasser): der Ton kommt von der Person
+    // 2) Arbeiter drinnen (Schmiede, Sägewerk ...): der Ton kommt aus dem Gebäude
+    const drinnen = new Set();
+    for (const m of spiel.menschen){
+      if (!m.arbeitId || m.geht || !imDienst(m, t)) continue;
+      const g = geb(m.arbeitId); if (!g) continue;
+      const k = KLANG_ART[g.typ]; if (!k) continue;
+      if (m.drin){ drinnen.add(g); continue; }
+      const [v, pan] = ort(m.x, m.y); if (v <= 0) continue;
+      ausloesen('m' + m.id, k[0], k[1], v, pan, 0.7);
     }
+    for (const g of drinnen){ const [v, pan] = lage(g); if (v > 0) ausloesen('g' + g.id, KLANG_ART[g.typ][0], KLANG_ART[g.typ][1], v, pan, 0.6); }
     for (const b of spiel.baustellen || []){
-      const [v, pan] = lage(b); if (v <= 0) continue;
-      const key = 'b' + b.x + ',' + b.y, nx = KLANG.naechst.get(key) || 0;
-      if (jetzt >= nx && !nacht){ KLANG.naechst.set(key, jetzt + 600 + Math.random()*500); if (n++ < 5) klangSpielen('hammer', 0.5*v*nah, pan); }
+      const [v, pan] = lage(b); if (v <= 0 || nacht) continue;
+      ausloesen('b' + b.x + ',' + b.y, 'hammer', 0.85, v, pan, 0.55);
+    }
+    // 3) Stimmen: Leute auf dem Markt und Leute, die gerade plaudern (Sprechblase)
+    for (const g of spiel.gebaeude){
+      if (g.typ !== 'markt' || nacht) continue;
+      const [v, pan] = lage(g); if (v <= 0) continue;
+      const [cx, cy] = mitte(g); let leute = 0;
+      for (const m of spiel.menschen) if (!m.drin && Math.abs(m.x - cx) < 4 && Math.abs(m.y - cy) < 4) leute++;
+      const stark = Math.min(1, (leute + (istMarkttag() ? 6 : 1)) / 10);
+      marktLaut = Math.max(marktLaut, v * stark);
+      const silben = Math.round(stark * 4 * v);
+      for (let i = 0; i < silben; i++) if (n++ < 10) klangSpielen('silbe', 0.35*v*nah, pan + (Math.random() - 0.5)*0.3, i*0.03);
+    }
+    let gespraeche = 0;
+    for (const m of spiel.menschen){
+      if (!m.blase || m.blase.bis < spiel.tick || m.drin || gespraeche > 3) continue;
+      const [v, pan] = ort(m.x, m.y); if (v <= 0.2) continue;
+      if (Math.random() < 0.5){ gespraeche++; klangSpielen(m.blase.e === '😠' ? 'schimpfen' : 'silbe', 0.45*v*nah, pan); }
     }
   }
-  KLANG.markt.gain.setTargetAtTime(0.25*marktLaut*nah, ac.currentTime, 0.5);
+  KLANG.markt.gain.setTargetAtTime(0.18*marktLaut*nah, ac.currentTime, 0.5);
   // Kirchenglocke zu jeder vollen 6. Stunde (6, 12, 18 Uhr), weit hörbar
   const h = Math.floor(uhrVon(t)) % 24;
   if (h !== KLANG.glocke){
@@ -6721,7 +6799,7 @@ tabZeigen(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'spie
 requestAnimationFrame(schleife);
 startLaden();
 // Testhilfe: von außen erreichbar (nur zum Ausprobieren)
-window.__populus = { get spiel(){ return spiel; }, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
+window.__populus = { get spiel(){ return spiel; }, planStarten, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
 })();
 </script>
 </body>
