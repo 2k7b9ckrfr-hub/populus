@@ -161,7 +161,7 @@ label.schalter input{width:22px;height:22px;accent-color:var(--gold)}
 /* Auswahlfenster und Minikarte */
 .info-extra{margin:6px 0 2px;font-size:13px}.info-extra .bed{display:grid;grid-template-columns:22px 92px 1fr;align-items:center;gap:4px;margin:2px 0}
 .info-extra .bar{height:9px;border-radius:5px;background:#e3d3ae;overflow:hidden}.info-extra .bar i{display:block;height:100%;border-radius:5px}
-.info-extra .tr{display:flex;align-items:center;gap:8px}.info-extra .tr button{min-width:44px;min-height:40px;border-radius:10px;border:1.5px solid #8a6a3e;background:#ecd082;font-size:20px;font-weight:700;color:#3a2614}.info-extra .tr button.auto{font-size:13px;min-width:64px}
+.info-extra .tr{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}.info-extra .tr>span{font-size:14px;opacity:.8;margin-right:4px}.info-extra .tr button.pm{width:42px;height:42px;min-width:0;min-height:0;flex:none;padding:0;border-radius:50%;border:1.5px solid #8a6a3e;background:#ecd082;font:700 22px/1 system-ui,sans-serif;color:#3a2614;display:flex;align-items:center;justify-content:center}.info-extra .tr button.pm:disabled{opacity:.35}.info-extra .tr b{min-width:52px;text-align:center;font:600 17px/1 system-ui,sans-serif;color:#3a2614;white-space:nowrap}.info-extra .tr button.auto{margin-left:6px;height:32px;min-height:0;flex:none;padding:0 12px;border-radius:15px;border:1.5px solid #8a6a3e;background:transparent;font:600 13px/1 system-ui,sans-serif;color:#6a4e2a}.info-extra .tr button.auto.an{background:#7a9a4a;border-color:#5a7a32;color:#fff}.info-extra .tr-hinweis{font-size:12px;opacity:.65;margin:2px 0 0 58px}
 .info-leute{display:flex;flex-direction:column;gap:4px;margin:6px 0 2px;max-height:190px;overflow-y:auto}
 .info-leute button{display:flex;gap:6px;align-items:center;text-align:left;min-height:36px;border-radius:10px;border:1.5px solid #c9a96a;background:#fffaf0;color:#3a2614;font-size:13px;padding:4px 8px}
 .info-leute button b{white-space:nowrap}.info-leute button span{opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -7129,7 +7129,7 @@ function infoExtra(g){
   if (el.dataset.key !== key){
     el.dataset.key = key; el.textContent = '';
     const tr = document.createElement('div'); tr.className = 'tr';
-    tr.innerHTML = '<span>Träger</span><button type="button" aria-label="Weniger Träger">−</button><b></b><button type="button" aria-label="Mehr Träger">＋</button><button type="button" class="auto">Auto</button>';
+    tr.innerHTML = '<span>Träger</span><button type="button" class="pm" aria-label="Weniger Träger">−</button><b></b><button type="button" class="pm" aria-label="Mehr Träger">+</button><button type="button" class="auto">Auto</button>';
     const [minus, plus, auto] = tr.querySelectorAll('button');
     minus.addEventListener('click', () => { g.traegerWunsch = Math.max(0, jobsVon(g) - 1);
       const tr = spiel.menschen.filter(m => m.arbeitId === g.id);
@@ -7137,11 +7137,16 @@ function infoExtra(g){
       infoAktualisieren(); });
     plus.addEventListener('click', () => { g.traegerWunsch = Math.min(traegerMax(g), jobsVon(g) + 1); infoAktualisieren(); });
     auto.addEventListener('click', () => { delete g.traegerWunsch; infoAktualisieren(); });
-    el.appendChild(tr);
+    const hw = document.createElement('div'); hw.className = 'tr-hinweis';
+    el.append(tr, hw);
   }
-  const n = spiel.menschen.filter(m => m.arbeitId === g.id).length, b = el.querySelector('b');
-  const txt = n + ' von ' + jobsVon(g) + (g.traegerWunsch === undefined ? ' (automatisch)' : ' (höchstens ' + traegerMax(g) + ')');
+  const n = spiel.menschen.filter(m => m.arbeitId === g.id).length, b = el.querySelector('b'), soll = jobsVon(g), auto = g.traegerWunsch === undefined;
+  const txt = n + ' / ' + soll;
   if (b.textContent !== txt) b.textContent = txt;
+  const [mi, pl, au] = el.querySelectorAll('.tr button');
+  mi.disabled = soll <= 0; pl.disabled = soll >= traegerMax(g); au.classList.toggle('an', auto);
+  const h = (auto ? 'Automatisch' : 'Von Hand') + ' · höchstens ' + traegerMax(g), hw = el.querySelector('.tr-hinweis');
+  if (hw && hw.textContent !== h) hw.textContent = h;
 }
 // Arbeiter (bei Häusern: Bewohner) als Liste; Antippen springt zur Person (wie GOTO zu einer Zeile)
 function leuteListe(g){
