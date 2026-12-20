@@ -86,6 +86,7 @@ main{flex:1;min-height:0;position:relative;background:var(--pergament)}
 .ereignis h3{margin:0 0 6px;font-size:20px}.ereignis p{margin:0 0 12px;font-size:15px;line-height:1.35}
 .ereignis .wahl{display:flex;flex-direction:column;gap:8px}.ereignis .wahl button{min-height:48px;border-radius:12px;border:2px solid #8a6a3e;background:#ecd082;font-weight:700;font-size:15px;color:#3a2614;padding:6px 10px}
 .ereignis .wahl button:nth-child(2){background:#f3e6c4}
+.ereignis .zeit{height:5px;border-radius:3px;background:#b5402c;margin-top:10px;animation:erZeit 4s linear forwards}@keyframes erZeit{from{width:100%}to{width:0}}
 .ticker{position:absolute;top:50px;left:max(8px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;align-items:flex-start;gap:4px;pointer-events:none;z-index:2;max-width:min(440px,calc(100% - 80px))}
 .ticker div{padding:3px 10px;border-radius:10px;background:rgba(44,28,14,.84);border:1px solid rgba(201,161,74,.6);color:var(--pergament);font-size:.82rem;font-weight:600;box-shadow:0 2px 4px rgba(0,0,0,.3)}
 .zoomtasten{position:absolute;right:max(8px,env(safe-area-inset-right,0px));top:8px;display:flex;flex-direction:column;gap:6px;z-index:2}
@@ -265,7 +266,7 @@ ul.regeln{margin:0 0 14px;padding-left:1.1em;display:flex;flex-direction:column;
 
         <div class="ticker" id="ticker" aria-live="polite"></div>
         <div class="eil" id="eil" role="alert" hidden></div>
-        <div class="ereignis" id="ereignis" role="dialog" aria-modal="true" hidden><h3 id="er-titel"></h3><p id="er-text"></p><div class="wahl" id="er-wahl"></div></div>
+        <div class="ereignis" id="ereignis" role="dialog" aria-modal="false" hidden><h3 id="er-titel"></h3><p id="er-text"></p><div class="wahl" id="er-wahl"></div></div>
 
         <div class="zoomtasten">
           <button type="button" class="rund" id="zoom-plus" aria-label="Hineinzoomen" title="Hineinzoomen">＋</button>
@@ -7050,28 +7051,27 @@ function eilZeigen(){
   EIL.aktiv = e; el.textContent = '';
   const b = document.createElement('b'); b.textContent = e.text; el.appendChild(b);
   const s = document.createElement('small'); s.textContent = e.ort ? '📍 Antippen: hinsehen' : 'Antippen: schließen'; el.appendChild(s);
-  el.hidden = false; EIL.t = setTimeout(eilZeigen, 6500);
+  el.hidden = false; EIL.t = setTimeout(eilZeigen, 4000);
 }
 $('eil').addEventListener('click', () => { const e = EIL.aktiv; if (e && e.ort){ tabZeigen('spielfeld'); kameraAuf(e.ort[0], e.ort[1], Math.max(ansicht.z, 1.8)); } eilZeigen(); });
 // Ereignis-Karte mit Auswahl: das Spiel hält an, bis gewählt wurde
 let ereignisOffen = null;
 function ereignisKarte(titel, text, optionen){
   if (ereignisOffen || typeof document === 'undefined'){ const o = optionen[optionen.length-1]; if (o && o.tun) o.tun(); return; }   // schon eine Karte offen: die zweite nimmt die vorsichtige Wahl
-  ereignisOffen = { tempo: spiel.tempo };
-  spiel.tempo = 0; try { knoepfeUmschalten('g-tempo','tempo',spiel.tempo); } catch (e) {}
+  // das Spiel läuft weiter; ohne Wahl nimmt die Karte nach 4 Sekunden die vorsichtige (letzte) Möglichkeit
+  ereignisOffen = { t: null };
+  const schliessen = o => { clearTimeout(ereignisOffen && ereignisOffen.t); $('ereignis').hidden = true; ereignisOffen = null; if (o && o.tun) o.tun(); uiAktualisieren(); };
   $('er-titel').textContent = titel; $('er-text').textContent = text;
   const w = $('er-wahl'); w.textContent = '';
   for (const o of optionen){
     const b = document.createElement('button'); b.type = 'button'; b.textContent = o.label;
     if (o.geht === false){ b.disabled = true; b.style.opacity = 0.5; }
-    b.addEventListener('click', () => {
-      $('ereignis').hidden = true; spiel.tempo = ereignisOffen.tempo || 1; ereignisOffen = null;
-      try { knoepfeUmschalten('g-tempo','tempo',spiel.tempo); } catch (e) {}
-      if (o.tun) o.tun(); uiAktualisieren();
-    });
+    b.addEventListener('click', () => schliessen(o));
     w.appendChild(b);
   }
   $('ereignis').hidden = false;
+  const vorsicht = optionen[optionen.length-1], zeit = document.createElement('div'); zeit.className = 'zeit'; w.appendChild(zeit);
+  ereignisOffen.t = setTimeout(() => schliessen(vorsicht), 4000);
   try { klangSpielen('alarm', 0.25, 0); } catch (e) {}
 }
 function alleZufr(d){ for (const m of spiel.menschen) m.zufr = begrenzen((m.zufr ?? 60) + d, 0, 100); }
@@ -7359,7 +7359,7 @@ tabZeigen(TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'spie
 requestAnimationFrame(schleife);
 startLaden();
 // Testhilfe: von außen erreichbar (nur zum Ausprobieren)
-window.__populus = { get spiel(){ return spiel; }, EIL_LOG, planStarten, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
+window.__populus = { ereignisKarte, eilmeldung,  get spiel(){ return spiel; }, EIL_LOG, planStarten, klang: KLANG, klangTick, klangSpielen, bauen, kameraAuf, logikTick, bewegen, ansicht, spielstandDaten, spielstandLaden, bauFehler, abreissen, betriebZustand, zeichnen, anstecken, standVon, get rehe(){ return rehe; }, get plan(){ return plan; }, zuBildschirm, seite, reheBewegen, baustelleAnlegen, tiereBewegen, get tiere(){ return tiere; }, tuerPunkt, uiAktualisieren: () => uiAktualisieren() };
 })();
 </script>
 </body>
