@@ -464,7 +464,7 @@ ul.regeln{margin:0 0 14px;padding-left:1.1em;display:flex;flex-direction:column;
 
 <script>
 // Versionsnummer (wie eine Konstante in Zeile 10 eines BASIC-Programms) + Prüfung auf neuere Version im Netz
-const SPIEL_VERSION = 'v30.1';
+const SPIEL_VERSION = 'v30.2';
 (function(){
   const zeig = () => { const v = document.getElementById('version'); if (v) v.textContent = SPIEL_VERSION; };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', zeig); else zeig();
@@ -7999,16 +7999,19 @@ function ereignisPruefen(){
   spiel.ereignisTag = tagNr();
   const essen = (spiel.getreide||0) + (spiel.mehl||0) + (spiel.brot||0);
   const anger = spiel.gebaeude.find(g => g.typ === 'dorfanger');
-  const auswahl = ['haendler', 'goldfund', 'unwetter', 'fuchs'];
-  if (anger) auswahl.push('gaukler', 'gaukler', 'prediger');   // Gaukler und Prediger kommen nur, wenn es einen Dorfanger gibt
-  if (essen > 20) auswahl.push('ratten', 'ratten');
+  // Angebote, die Gold kosten, kommen nur, wenn die Stadtkasse sie sich auch leisten kann (sonst stören sie nur)
+  const kasse = spiel.kasse || 0, leistbar = HANDEL_ANGEBOTE.filter(a => a[2] + 40 <= kasse);
+  const auswahl = ['goldfund', 'unwetter', 'fuchs'];
+  if (leistbar.length) auswahl.push('haendler');
+  if (anger && kasse >= 80) auswahl.push('gaukler', 'gaukler', 'prediger');   // Gaukler und Prediger kommen nur mit Dorfanger und genug Gold
+  if (essen > 20 && kasse >= 80) auswahl.push('ratten', 'ratten');
   const art = auswahl[Math.floor(Math.random()*auswahl.length)];
   const ort = treffpunkt();
   if (art === 'haendler' && ort){
     const b = besucherStart('haendler', ort); if (!b) return;
     statusMelden('🛒 Ein fahrender Händler ist auf dem Weg ins Dorf');
     b.ankunft = (b) => {
-      const [w, n, preis] = HANDEL_ANGEBOTE[Math.floor(Math.random()*HANDEL_ANGEBOTE.length)];
+      const [w, n, preis] = leistbar[Math.floor(Math.random()*leistbar.length)];
       b.bis = spiel.tick + TAG_TICKS*0.3;
       ereignisKarte('🛒 Fahrender Händler', 'Der Händler bietet ' + n + ' ' + WAREN[w].name + ' ' + WAREN[w].e + ' für ' + preis + ' Gold an. In der Stadtkasse sind ' + Math.floor(spiel.kasse) + ' Gold.', [
         { label: 'Kaufen (' + preis + ' Gold)', geht: spiel.kasse >= preis, tun: () => { spiel.kasse -= preis; spiel[w] = (spiel[w]||0) + n; statusMelden('🛒 Gekauft: ' + n + ' ' + WAREN[w].name); } },
