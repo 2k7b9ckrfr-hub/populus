@@ -464,7 +464,7 @@ ul.regeln{margin:0 0 14px;padding-left:1.1em;display:flex;flex-direction:column;
 
 <script>
 // Versionsnummer (wie eine Konstante in Zeile 10 eines BASIC-Programms) + Prüfung auf neuere Version im Netz
-const SPIEL_VERSION = 'v30';
+const SPIEL_VERSION = 'v30.1';
 (function(){
   const zeig = () => { const v = document.getElementById('version'); if (v) v.textContent = SPIEL_VERSION; };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', zeig); else zeig();
@@ -8047,7 +8047,7 @@ function ereignisPruefen(){
   } else if (art === 'fuchs'){
     const h = wohnhaeuser().filter(h => h.stufe <= 2)[0]; if (!h) return;
     const [hx,hy] = mitte(h); tierExtra('fuchs', hx + 3, hy + 3, TAG_TICKS*0.6);
-    eilmeldung('🦊 Ein Fuchs schleicht um die Hühnerställe!', [hx, hy]);
+    // keine Meldung mehr: der Fuchs schleicht nur still durchs Bild (Dennis)
   }
 }
 
